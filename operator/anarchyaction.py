@@ -167,6 +167,17 @@ class AnarchyAction(AnarchyCachedKopfObject):
             if e.status != 404:
                 raise
 
+    async def run_exists(self):
+        if not self.run_name:
+            return False
+        try:
+            await anarchyrun.AnarchyRun.get(self.run_name)
+        except kubernetes_asyncio.client.rest.ApiException as e:
+            if e.status != 404:
+                raise
+            return False
+        return True
+
     async def handle_create(self, anarchy_subject):
         await self.initialize(anarchy_subject)
         anarchy_subject = await self.get_subject()
@@ -281,7 +292,11 @@ class AnarchyAction(AnarchyCachedKopfObject):
         await anarchy_subject.add_action_to_status(self)
 
         if self.state in ('run pending', 'running'):
-            pass
+            if not await self.run_exists():
+                logging.warning(
+                    f"{self} references missing AnarchyRun {self.run_name}, rescheduling"
+                )
+                await self.reschedule()
         elif self.is_labeled_for_cancelation:
             await self.finish('canceled')
         elif self.is_started:
